@@ -1,0 +1,150 @@
+from fastapi import FastAPI, Form
+from fastapi.responses import HTMLResponse, JSONResponse
+import sqlite3
+from datetime import datetime
+import requests
+
+app = FastAPI()
+DB_NAME = "contracts.db"
+
+TELEGRAM_BOT_TOKEN = "8957662079:AAE5tGo0voP2nM9s2yII-NbiocwXZIsYlUE"
+
+def init_db():
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS contracts_signed (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fullname TEXT NOT NULL,
+            iin TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            email TEXT,
+            signed_at TEXT NOT NULL
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+init_db()
+
+def send_telegram_notification(text):
+    try:
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
+        response = requests.get(url).json()
+        if response.get("result"):
+            chat_id = response["result"][0]["message"]["chat"]["id"]
+            send_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+            payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+            requests.post(send_url, json=payload)
+    except Exception as e:
+        print("Telegram notification error:", e)
+
+@app.get("/", response_class=HTMLResponse)
+def get_index():
+    return """<!DOCTYPE html>
+<html lang="kk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ONE EXPRESS — Қызмет көрсету келісімшарты</title>
+    <style>
+        body { font-family: sans-serif; background-color: #f4f6f9; color: #334155; margin: 0; padding: 20px; line-height: 1.6; }
+        .container { max-width: 800px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { text-align: center; font-size: 18px; color: #0f172a; text-transform: uppercase; margin-bottom: 5px; }
+        .subtitle { text-align: center; font-size: 13px; color: #64748b; margin-bottom: 25px; }
+        .contract-box { height: 280px; overflow-y: scroll; border: 1px solid #cbd5e1; padding: 20px; border-radius: 8px; background: #f8fafc; font-size: 13px; margin-bottom: 25px; }
+        .contract-box h3 { color: #1e3a8a; margin-top: 15px; font-size: 13px; }
+        .form-section { background: #f1f5f9; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
+        .form-section h3 { margin-top: 0; font-size: 15px; color: #1e293b; margin-bottom: 15px; }
+        .input-group { margin-bottom: 15px; }
+        .input-group label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; color: #475569; }
+        .input-group input { width: 100%; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 6px; font-size: 14px; box-sizing: border-box; }
+        .checkbox-group { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 20px; font-size: 13px; }
+        .checkbox-group input { margin-top: 3px; }
+        .btn-submit { width: 100%; background: #2563eb; color: white; border: none; padding: 14px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; }
+        .btn-submit:disabled { background: #94a3b8; cursor: not-allowed; }
+        #successMessage { display: none; text-align: center; padding: 40px; }
+        #successMessage h2 { color: #16a34a; }
+    </style>
+</head>
+<body>
+<div class="container" id="mainContainer">
+    <h1>ONE EXPRESS — Қызмет көрсету келісімшарты</h1>
+    <div class="subtitle">Шартпен толық танысып, деректеріңізді толтырыңыз</div>
+    <div class="contract-box">
+        <p><strong>«ONE EXPRESS» КОМПАНИЯСЫНЫҢ ҚЫЗМЕТ КӨРСЕТУ ТУРАЛЫ КЕЛІСІМШАРТЫ</strong></p>
+        <h3>1. ШАРТТЫҢ МӘНІ</h3>
+        <p>1.1. Тапсырыс беруші «ONE EXPRESS» компаниясына Kaspi.kz маркетплейсіндегі дүкенін басқару, тауарларды орналастыру және логистикалық қызметтерді көрсетуді тапсырады.</p>
+        <h3>2. ТАРАПТАРДЫҢ МІНДЕТТЕРІ</h3>
+        <p>2.1. Тапсырыс беруші өз деректерін дұрыс енгізіп, келісімшарт талаптарын орындауды міндеттейді.</p>
+        <h3>3. ҚАРЖЫЛЫҚ ШАРТТАР ЖӘНЕ АҚШАНЫ ҚАЙТАРМАУ</h3>
+        <p>3.1. Көрсетілген қызмет ақысы келісімге сай төленеді. Аударылған қаражат ешқандай жағдайда кері қайтарылмайды.</p>
+        <h3>4. ЖАУАПКЕРШІЛІКТІ ШЕКТЕУ</h3>
+        <p>4.1. Тапсырыс берушінің ақпаратты уақтылы бермеуінен туындаған кедергілерге компания жауап бермейді.</p>
+        <h3>5. ҚОРЫТЫНДЫ ЕРЕЖЕЛЕР</h3>
+        <p>5.1. Шарт онлайн түрде расталған сәттен бастап заңды күшіне енеді.</p>
+    </div>
+    <form id="signForm">
+        <div class="form-section">
+            <h3>Жеке деректеріңіз</h3>
+            <div class="input-group">
+                <label for="fullname">Толық аты-жөні (Т.А.Ә.):</label>
+                <input type="text" id="fullname" name="fullname" required placeholder="Мысалы: Ахметов Асқар Ерланұлы">
+            </div>
+            <div class="input-group">
+                <label for="iin">ЖСН (ИИН):</label>
+                <input type="text" id="iin" name="iin" required maxlength="12" placeholder="12 таңбалы ЖСН">
+            </div>
+            <div class="input-group">
+                <label for="phone">Байланыс телефоны (WhatsApp):</label>
+                <input type="tel" id="phone" name="phone" required placeholder="+7 (700) 000-00-00">
+            </div>
+            <div class="input-group">
+                <label for="email">Электрондық пошта:</label>
+                <input type="email" id="email" name="email" placeholder="example@mail.com">
+            </div>
+        </div>
+        <div class="checkbox-group">
+            <input type="checkbox" id="agreeCheck">
+            <label for="agreeCheck">Жоғарыдағы ONE EXPRESS келісімшарт талаптарымен таныстым және онлайн түрде қол қоямын.</label>
+        </div>
+        <button type="submit" id="submitBtn" class="btn-submit" disabled>Келісемін және Қол Қоямын</button>
+    </form>
+</div>
+<div class="container" id="successMessage">
+    <h2>✅ Келісімшартқа сәтті қол қойылды!</h2>
+    <p>Деректеріңіз ONE EXPRESS жүйесіне және Telegram-ға сәтті жіберілді. Менеджеріміз жақын арада хабарласады.</p>
+</div>
+<script>
+    const checkbox = document.getElementById('agreeCheck');
+    const submitBtn = document.getElementById('submitBtn');
+    const form = document.getElementById('signForm');
+    checkbox.addEventListener('change', () => submitBtn.disabled = !checkbox.checked);
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const data = new URLSearchParams(new FormData(form));
+        try {
+            const res = await fetch('/sign', { method: 'POST', body: data });
+            if (res.ok) {
+                document.getElementById('mainContainer').style.display = 'none';
+                document.getElementById('successMessage').style.display = 'block';
+            } else { alert('Қате орын алды.'); }
+        } catch { alert('Байланыс қатесі.'); }
+    });
+</script>
+</body>
+</html>"""
+
+@app.post("/sign")
+def sign_contract(fullname: str = Form(...), iin: str = Form(...), phone: str = Form(...), email: str = Form(None)):
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    signed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute("INSERT INTO contracts_signed (fullname, iin, phone, email, signed_at) VALUES (?, ?, ?, ?, ?)", (fullname, iin, phone, email, signed_at))
+    conn.commit()
+    conn.close()
+    
+    msg = f"<b>🚨 ЖАҢА КЕЛІСІМШАРТҚА ҚОЛ ҚОЙЫЛДЫ! (ONE EXPRESS)</b>\n\n👤 <b>Т.А.Ә.:</b> {fullname}\n🆔 <b>ЖСН:</b> {iin}\n📞 <b>Телефон:</b> {phone}\n📧 <b>Email:</b> {email}\n⏰ <b>Уақыты:</b> {signed_at}"
+    send_telegram_notification(msg)
+    
+    return JSONResponse({"status": "success"})
